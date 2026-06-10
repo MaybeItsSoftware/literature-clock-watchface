@@ -1,10 +1,14 @@
 <resources>
     <string name="app_name">Literature Clock</string>
     <string name="complication_label">Literature Quote</string>
-    <string name="style_dark_mode">Dark Mode</string>
-    <string name="style_dark_mode_desc">Dark background with light text</string>
-    <string name="style_filter_nsfw">Filter NSFW</string>
-    <string name="style_filter_nsfw_desc">Hide quotes with mature content</string>
+    <string name="style_theme">Theme</string>
+    <string name="style_theme_desc">Color scheme</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_sepia">Sepia</string>
+    <string name="theme_high_contrast">High Contrast</string>
+    <string name="style_filter_nsfw">Safe Mode</string>
+    <string name="style_filter_nsfw_desc">Hide mature-content quotes</string>
     <string name="style_hide_easter_eggs">Hide Easter Eggs</string>
     <string name="style_hide_easter_eggs_desc">Hide custom easter egg quotes</string>
 </resources>

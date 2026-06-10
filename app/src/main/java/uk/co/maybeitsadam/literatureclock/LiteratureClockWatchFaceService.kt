@@ -27,33 +27,56 @@ import androidx.wear.watchface.style.CurrentUserStyleRepository
 import androidx.wear.watchface.style.UserStyleSchema
 import androidx.wear.watchface.style.UserStyleSetting
 import androidx.wear.watchface.style.UserStyleSetting.BooleanUserStyleSetting
+import androidx.wear.watchface.style.UserStyleSetting.ListUserStyleSetting
+import androidx.wear.watchface.style.UserStyleSetting.ListUserStyleSetting.ListOption
+import androidx.wear.watchface.style.WatchFaceLayer
 import java.io.IOException
 import java.io.InputStreamReader
 import java.time.ZonedDateTime
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LiteratureClockWatchFaceService : WatchFaceService() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
     companion object {
-        internal val STYLE_DARK_MODE = UserStyleSetting.Id("dark_mode")
+        internal val STYLE_THEME = UserStyleSetting.Id("theme")
         internal val STYLE_FILTER_NSFW = UserStyleSetting.Id("filter_nsfw")
         internal val STYLE_HIDE_EASTER_EGGS = UserStyleSetting.Id("hide_easter_eggs")
+
+        internal const val THEME_LIGHT = "light"
+        internal const val THEME_DARK = "dark"
+        internal const val THEME_SEPIA = "sepia"
+        internal const val THEME_HIGH_CONTRAST = "high_contrast"
+
+        private var globalQuotes: Map<String, List<QuoteEntry>>? = null
     }
 
     override fun createUserStyleSchema(): UserStyleSchema {
+        val themeOptions = listOf(
+            ListOption(UserStyleSetting.Option.Id(THEME_LIGHT), resources, R.string.theme_light, R.string.theme_light, icon = null),
+            ListOption(UserStyleSetting.Option.Id(THEME_DARK), resources, R.string.theme_dark, R.string.theme_dark, icon = null),
+            ListOption(UserStyleSetting.Option.Id(THEME_SEPIA), resources, R.string.theme_sepia, R.string.theme_sepia, icon = null),
+            ListOption(UserStyleSetting.Option.Id(THEME_HIGH_CONTRAST), resources, R.string.theme_high_contrast, R.string.theme_high_contrast, icon = null)
+        )
         return UserStyleSchema(
             listOf(
-                BooleanUserStyleSetting(
-                    id = STYLE_DARK_MODE,
+                ListUserStyleSetting(
+                    id = STYLE_THEME,
                     resources = resources,
-                    displayNameResourceId = R.string.style_dark_mode,
-                    descriptionResourceId = R.string.style_dark_mode_desc,
+                    displayNameResourceId = R.string.style_theme,
+                    descriptionResourceId = R.string.style_theme_desc,
                     icon = null,
+                    options = themeOptions,
                     affectsWatchFaceLayers = listOf(
-                        androidx.wear.watchface.style.WatchFaceLayer.BASE,
-                        androidx.wear.watchface.style.WatchFaceLayer.COMPLICATIONS_OVERLAY
-                    ),
-                    defaultValue = false
+                        WatchFaceLayer.BASE,
+                        WatchFaceLayer.COMPLICATIONS_OVERLAY
+                    )
                 ),
                 BooleanUserStyleSetting(
                     id = STYLE_FILTER_NSFW,
@@ -61,9 +84,7 @@ class LiteratureClockWatchFaceService : WatchFaceService() {
                     displayNameResourceId = R.string.style_filter_nsfw,
                     descriptionResourceId = R.string.style_filter_nsfw_desc,
                     icon = null,
-                    affectsWatchFaceLayers = listOf(
-                        androidx.wear.watchface.style.WatchFaceLayer.BASE
-                    ),
+                    affectsWatchFaceLayers = listOf(WatchFaceLayer.BASE),
                     defaultValue = true
                 ),
                 BooleanUserStyleSetting(
@@ -72,9 +93,7 @@ class LiteratureClockWatchFaceService : WatchFaceService() {
                     displayNameResourceId = R.string.style_hide_easter_eggs,
                     descriptionResourceId = R.string.style_hide_easter_eggs_desc,
                     icon = null,
-                    affectsWatchFaceLayers = listOf(
-                        androidx.wear.watchface.style.WatchFaceLayer.BASE
-                    ),
+                    affectsWatchFaceLayers = listOf(WatchFaceLayer.BASE),
                     defaultValue = false
                 )
             )
@@ -87,17 +106,25 @@ class LiteratureClockWatchFaceService : WatchFaceService() {
         complicationSlotsManager: ComplicationSlotsManager,
         currentUserStyleRepository: CurrentUserStyleRepository
     ): WatchFace {
-        val quotes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            QuoteRepository.loadQuotesFromAssets(applicationContext)
-        }
-
         val renderer = LiteratureClockRenderer(
             context = this,
             surfaceHolder = surfaceHolder,
             watchState = watchState,
-            currentUserStyleRepository = currentUserStyleRepository,
-            quotesMap = quotes
+            currentUserStyleRepository = currentUserStyleRepository
         )
+
+        serviceScope.launch {
+            if (globalQuotes == null) {
+                val quotes = withContext(Dispatchers.IO) {
+                    QuoteRepository.loadQuotesFromAssets(applicationContext)
+                }
+                globalQuotes = quotes
+                renderer.updateQuotes(quotes)
+            } else {
+                renderer.updateQuotes(globalQuotes!!)
+            }
+        }
+
         return WatchFace(WatchFaceType.DIGITAL, renderer)
     }
 }
@@ -141,7 +168,7 @@ object QuoteRepository {
                 }
                 reader.endObject()
             }
-            Log.d(TAG, "Loaded $total quotes across ${map.size} minutes")
+            Log.d(TAG, "Loaded quotes")
             map
         } catch (e: IOException) {
             Log.e(TAG, "Failed to load quotes.json", e)
@@ -151,20 +178,15 @@ object QuoteRepository {
 }
 
 private class CustomTypefaceSpan(private val typeface: Typeface) : MetricAffectingSpan() {
-    override fun updateDrawState(paint: TextPaint) {
-        paint.typeface = typeface
-    }
-    override fun updateMeasureState(paint: TextPaint) {
-        paint.typeface = typeface
-    }
+    override fun updateDrawState(paint: TextPaint) { paint.typeface = typeface }
+    override fun updateMeasureState(paint: TextPaint) { paint.typeface = typeface }
 }
 
 internal class LiteratureClockRenderer(
     private val context: Context,
     surfaceHolder: SurfaceHolder,
     watchState: WatchState,
-    private val currentUserStyleRepository: CurrentUserStyleRepository,
-    private val quotesMap: Map<String, List<QuoteEntry>>
+    private val currentUserStyleRepository: CurrentUserStyleRepository
 ) : Renderer.CanvasRenderer(
     surfaceHolder = surfaceHolder,
     currentUserStyleRepository = currentUserStyleRepository,
@@ -172,17 +194,18 @@ internal class LiteratureClockRenderer(
     canvasType = CanvasType.HARDWARE,
     interactiveDrawModeUpdateDelayMillis = 60_000L
 ) {
+    private var quotesMap: Map<String, List<QuoteEntry>>? = null
+    
     private val tfRegular: Typeface = loadFont(R.font.merriweather_regular)
     private val tfBold: Typeface = loadFont(R.font.merriweather_bold)
     private val tfItalic: Typeface = loadFont(R.font.merriweather_italic)
 
-    private val lightBg = Color.parseColor("#F2F0E6")
-    private val lightText = Color.parseColor("#333333")
-    private val lightAttrib = Color.parseColor("#777777")
+    private data class Palette(val bg: Int, val text: Int, val attrib: Int)
 
-    private val darkBg = Color.parseColor("#181A1B")
-    private val darkText = Color.parseColor("#A69E92")
-    private val darkAttrib = Color.parseColor("#7A7468")
+    private val lightPalette = Palette(Color.parseColor("#F2F0E6"), Color.parseColor("#333333"), Color.parseColor("#777777"))
+    private val darkPalette = Palette(Color.parseColor("#181A1B"), Color.parseColor("#A69E92"), Color.parseColor("#7A7468"))
+    private val sepiaPalette = Palette(Color.parseColor("#F4ECD8"), Color.parseColor("#5B4636"), Color.parseColor("#8A7355"))
+    private val highContrastPalette = Palette(Color.BLACK, Color.WHITE, Color.parseColor("#BBBBBB"))
 
     private val ambientText = Color.parseColor("#666666")
     private val ambientAttrib = Color.parseColor("#444444")
@@ -195,54 +218,48 @@ internal class LiteratureClockRenderer(
     private var lastFilterNsfw = true
     private var lastHideEasterEggs = false
 
-    private fun loadFont(resId: Int): Typeface =
-        ResourcesCompat.getFont(context, resId) ?: Typeface.SERIF
+    fun updateQuotes(quotes: Map<String, List<QuoteEntry>>) {
+        quotesMap = quotes
+        invalidate()
+    }
 
+    private fun loadFont(resId: Int): Typeface = ResourcesCompat.getFont(context, resId) ?: Typeface.SERIF
     private fun getBoolStyle(id: UserStyleSetting.Id): Boolean {
         val option = currentUserStyleRepository.userStyle.value[id]
         return (option as? BooleanUserStyleSetting.BooleanOption)?.value ?: false
     }
 
+    private fun currentPalette(): Palette {
+        val option = currentUserStyleRepository.userStyle.value[LiteratureClockWatchFaceService.STYLE_THEME]
+        return when ((option as? ListUserStyleSetting.ListOption)?.id?.toString()) {
+            LiteratureClockWatchFaceService.THEME_DARK -> darkPalette
+            LiteratureClockWatchFaceService.THEME_SEPIA -> sepiaPalette
+            LiteratureClockWatchFaceService.THEME_HIGH_CONTRAST -> highContrastPalette
+            else -> lightPalette
+        }
+    }
+
     override fun render(canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime) {
         val isAmbient = renderParameters.drawMode == DrawMode.AMBIENT
-        val darkMode = getBoolStyle(LiteratureClockWatchFaceService.STYLE_DARK_MODE)
+        val palette = currentPalette()
         val filterNsfw = getBoolStyle(LiteratureClockWatchFaceService.STYLE_FILTER_NSFW)
         val hideEasterEggs = getBoolStyle(LiteratureClockWatchFaceService.STYLE_HIDE_EASTER_EGGS)
 
-        val bgColor = when {
-            isAmbient -> Color.BLACK
-            darkMode -> darkBg
-            else -> lightBg
-        }
-        canvas.drawColor(bgColor)
+        canvas.drawColor(if (isAmbient) Color.BLACK else palette.bg)
 
-        val timeKey = String.format(
-            Locale.US, "%02d:%02d",
-            zonedDateTime.hour, zonedDateTime.minute
-        )
+        val timeKey = String.format(Locale.US, "%02d:%02d", zonedDateTime.hour, zonedDateTime.minute)
 
         if (filterNsfw != lastFilterNsfw || hideEasterEggs != lastHideEasterEggs) {
-            lastMinute = ""
-            cachedQuote = null
-            lastFilterNsfw = filterNsfw
-            lastHideEasterEggs = hideEasterEggs
+            lastMinute = ""; cachedQuote = null
+            lastFilterNsfw = filterNsfw; lastHideEasterEggs = hideEasterEggs
         }
 
-        val entry = getQuoteForMinute(timeKey, filterNsfw, hideEasterEggs)
-
-        val textColor = when {
-            isAmbient -> ambientText
-            darkMode -> darkText
-            else -> lightText
-        }
-        val attribColor = when {
-            isAmbient -> ambientAttrib
-            darkMode -> darkAttrib
-            else -> lightAttrib
-        }
+        val entry = getQuoteForMinute(timeKey, filterNsfw, hideEasterEggs) ?: return
 
         quotePaint.isAntiAlias = !isAmbient
         attribPaint.isAntiAlias = !isAmbient
+        quotePaint.color = if (isAmbient) ambientText else palette.text
+        attribPaint.color = if (isAmbient) ambientAttrib else palette.attrib
 
         val quoteSpannable = SpannableStringBuilder().apply {
             append(entry.quoteFirst)
@@ -250,28 +267,22 @@ internal class LiteratureClockRenderer(
             append(entry.quoteTime)
             val boldEnd = length
             if (boldStart < boldEnd) {
-                setSpan(
-                    CustomTypefaceSpan(tfBold),
-                    boldStart, boldEnd,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
+                setSpan(CustomTypefaceSpan(tfBold), boldStart, boldEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             append(entry.quoteLast)
         }
 
         val padding = (bounds.width() * 0.10f).toInt()
         val textWidth = bounds.width() - padding * 2
-
         quotePaint.textSize = (bounds.width() * 0.042f)
-        quotePaint.color = textColor
+        
         val quoteLayout = StaticLayout.Builder
             .obtain(quoteSpannable, 0, quoteSpannable.length, quotePaint, textWidth)
             .setLineSpacing(4f, 1.15f)
             .build()
 
-        val attribution = "— ${entry.author}, ${entry.title}"
+        val attribution = "— " + entry.author + ", " + entry.title
         attribPaint.textSize = (bounds.width() * 0.032f)
-        attribPaint.color = attribColor
         val attribLayout = StaticLayout.Builder
             .obtain(attribution, 0, attribution.length, attribPaint, textWidth)
             .setAlignment(android.text.Layout.Alignment.ALIGN_OPPOSITE)
@@ -293,30 +304,19 @@ internal class LiteratureClockRenderer(
         canvas.restore()
     }
 
-    override fun renderHighlightLayer(
-        canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime
-    ) {
-        // No highlight layer needed
-    }
+    override fun renderHighlightLayer(canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime) {}
 
-    private fun getQuoteForMinute(
-        timeKey: String,
-        filterNsfw: Boolean,
-        hideEasterEggs: Boolean
-    ): QuoteEntry {
-        if (timeKey == lastMinute && cachedQuote != null) {
-            return cachedQuote!!
-        }
+    private fun getQuoteForMinute(timeKey: String, filterNsfw: Boolean, hideEasterEggs: Boolean): QuoteEntry? {
+        val currentQuotes = quotesMap ?: return QuoteEntry(timeKey, "", "Time is the longest distance between two places.", "", "The Glass Menagerie", "Tennessee Williams")
+        
+        if (timeKey == lastMinute && cachedQuote != null) return cachedQuote!!
 
         fun candidates(key: String): List<QuoteEntry> {
-            val entries = quotesMap[key] ?: return emptyList()
-            return entries.filter { entry ->
-                (!filterNsfw || !entry.nsfw) && (!hideEasterEggs || !entry.easterEgg)
-            }
+            val entries = currentQuotes[key] ?: return emptyList()
+            return entries.filter { (!filterNsfw || !it.nsfw) && (!hideEasterEggs || !it.easterEgg) }
         }
 
         var quote = candidates(timeKey).randomOrNull()
-
         if (quote == null) {
             val parts = timeKey.split(":")
             val hour = parts[0].toIntOrNull() ?: 0
@@ -330,14 +330,7 @@ internal class LiteratureClockRenderer(
         }
 
         if (quote == null) {
-            quote = QuoteEntry(
-                time = "00:00",
-                quoteFirst = "",
-                quoteTime = "Time is the longest distance between two places.",
-                quoteLast = "",
-                title = "The Glass Menagerie",
-                author = "Tennessee Williams"
-            )
+            quote = QuoteEntry("00:00", "", "Time is the longest distance between two places.", "", "The Glass Menagerie", "Tennessee Williams")
         }
 
         lastMinute = timeKey
