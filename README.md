@@ -37,7 +37,7 @@ Four built‑in themes, switchable on the watch:
 > This is a code‑based AndroidX watch face, so it's distributed here for
 > sideloading instead.
 
-1. Download `app-release.apk` from the [latest release](https://github.com/MaybeItsAdam/literature-clock-watchface/releases/latest).
+1. Download `app-release.apk` from the [latest release](https://github.com/MaybeItsSoftware/literature-clock-watchface/releases/latest).
 2. Enable **Wireless debugging** on your watch (Settings → Developer options).
 3. Connect and install with adb:
    ```bash
