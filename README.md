@@ -69,3 +69,7 @@ and publishes the signed APK and AAB automatically.
 
 - Quote dataset based on the open **Literature Clock** project, itself inspired by Jaap Meijers' original.
 - Typeface: [Merriweather](https://github.com/SorkinType/Merriweather) (SIL Open Font License).
+
+## Licence
+
+AGPL-3.0. See [LICENSE](./LICENSE). The book quotations belong to their authors and are not covered by it.
